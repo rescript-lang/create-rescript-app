@@ -29,6 +29,15 @@ let getTemplateName = templateName => {
   ->Option.map(_ => `${templateNamePrefix}${templateName}`)
 }
 
+let filterCompilerVersions = (templateName, versions) =>
+  if [xoteTemplateName, xoteSsrTemplateName, resXTemplateName]->Array.includes(templateName) {
+    versions
+    ->Array.filter(version => version->String.startsWith("12.") && !(version->String.includes("-")))
+    ->Array.toSorted((left, right) => CompareVersions.compareVersions(right, left))
+  } else {
+    versions
+  }
+
 let templates = [
   {
     name: viteTemplateName,

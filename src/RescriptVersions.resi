@@ -2,9 +2,9 @@ type versions = {rescriptVersion: string, rescriptCoreVersion: option<string>}
 
 let rescriptVersionRange: string
 
-let getDefaultVersions: unit => promise<versions>
+let getDefaultVersions: (~filter: array<string> => array<string>=?, unit) => promise<versions>
 
-let promptVersions: unit => promise<versions>
+let promptVersions: (~filter: array<string> => array<string>=?, unit) => promise<versions>
 
 let installVersions: versions => promise<unit>
 

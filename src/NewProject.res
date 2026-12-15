@@ -250,9 +250,11 @@ let createNewProject = async () => {
   | None => await promptTemplateName()
   }
 
+  let filter = versions => Templates.filterCompilerVersions(templateName, versions)
+
   let versions = useDefaultVersions
-    ? await RescriptVersions.getDefaultVersions()
-    : await RescriptVersions.promptVersions()
+    ? await RescriptVersions.getDefaultVersions(~filter, ())
+    : await RescriptVersions.promptVersions(~filter, ())
 
   await createProject(~templateName, ~projectName, ~versions)
 }

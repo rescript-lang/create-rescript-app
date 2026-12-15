@@ -18,15 +18,15 @@ let makeVersions = rescriptVersion => {
   {rescriptVersion, rescriptCoreVersion}
 }
 
-let getDefaultVersions = async () => {
+let getSupportedVersions = async filter =>
+  (await NpmRegistry.getPackageVersions("rescript", rescriptVersionRange))->Result.map(filter)
+
+let getDefaultVersions = async (~filter=versions => versions, ()) => {
   let s = P.spinner()
 
   s->P.Spinner.start(spinnerMessage)
 
-  let rescriptVersionsResult = await NpmRegistry.getPackageVersions(
-    "rescript",
-    rescriptVersionRange,
-  )
+  let rescriptVersionsResult = await getSupportedVersions(filter)
 
   switch rescriptVersionsResult {
   | Ok(_) => s->P.Spinner.stop("Versions loaded.")
@@ -47,15 +47,12 @@ let getDefaultVersions = async () => {
   makeVersions(rescriptVersion)
 }
 
-let promptVersions = async () => {
+let promptVersions = async (~filter=versions => versions, ()) => {
   let s = P.spinner()
 
   s->P.Spinner.start(spinnerMessage)
 
-  let rescriptVersionsResult = await NpmRegistry.getPackageVersions(
-    "rescript",
-    rescriptVersionRange,
-  )
+  let rescriptVersionsResult = await getSupportedVersions(filter)
 
   switch rescriptVersionsResult {
   | Ok(_) => s->P.Spinner.stop("Versions loaded.")
@@ -63,6 +60,7 @@ let promptVersions = async () => {
   }
 
   let rescriptVersion = switch rescriptVersionsResult {
+  | Ok([]) => JsError.throwWithMessage("No supported ReScript versions were found.")
   | Ok([version]) => version
   | Ok(rescriptVersions) =>
     let options = rescriptVersions->Array.map(v => {P.value: v})
