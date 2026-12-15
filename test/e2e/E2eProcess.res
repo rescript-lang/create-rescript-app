@@ -127,14 +127,10 @@ let makeContext = (options: options, workspace) => {
   })
 }
 
-let killGroup = (child, signal) =>
-  switch child->ChildProcess.pid {
-  | None => Ok()
-  | Some(pid) =>
-    switch NodeSafe.Process.kill(-pid, signal) {
-    | Error(#SignalError(cause)) if cause->errorCode === Some("ESRCH") => Ok()
-    | outcome => outcome
-    }
+let killGroup = pid =>
+  switch NodeSafe.Process.kill(-pid, "SIGKILL") {
+  | Error(#SignalError(cause)) if cause->errorCode === Some("ESRCH") => Ok()
+  | outcome => outcome
   }
 
 let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): result<
@@ -145,8 +141,13 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
   let? Ok() = appendLog(context, `\n$ ${commandText}\n(cwd: ${cwd})\n`)
 
   // util-linux script supplies a real terminal; all control and assertions are ReScript.
-  let? Ok((executable, args, prompts, stdinMode)) = switch mode {
+  let? Ok((executable, args, prompts, stdinMode, terminalGroupFile)) = switch mode {
   | Terminal(prompts) =>
+    // script starts the command in a separate session. Its shell is the group
+    // leader, and exec preserves that group for the CLI and its subprocesses.
+    let? Ok(terminalDirectory) = NodeSafe.Fs.mkdtempSync(Path.join2(context.workspace, "pty-"))
+    let groupFile = Path.join2(terminalDirectory, "pgid")
+    let shellPid = "$$"
     Ok((
       "script",
       [
@@ -154,15 +155,18 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
         "--return",
         "--echo=never",
         "--command",
-        `stty cols 160 rows 40; exec ${commandText}`,
+        `stty cols 160 rows 40; printf '%s\n' "${shellPid}" > ${quote(
+            groupFile,
+          )} && exec ${commandText}`,
         "/dev/null",
       ],
       prompts,
       "pipe",
+      Some(groupFile),
     ))
   | Piped =>
     switch command->List.fromArray {
-    | list{executable, ...args} => Ok((executable, args->List.toArray, [], "ignore"))
+    | list{executable, ...args} => Ok((executable, args->List.toArray, [], "ignore", None))
     | list{} => Error(#InvalidArguments("Cannot run an empty command"))
     }
   }
@@ -183,7 +187,6 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
   let pending = ref("")
   let nextPrompt = ref(0)
   let failure = ref(None)
-  let forceKill = ref(None)
 
   let recordFailure = error =>
     switch failure.contents {
@@ -191,23 +194,32 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
     | Some(_) => ()
     }
 
-  let stop = signal =>
-    switch killGroup(child, signal) {
-    | Ok() => ()
-    | Error(error) => recordFailure(error)
-    }
+  let stop = () => {
+    let stopGroup = pid =>
+      switch killGroup(pid) {
+      | Ok() => ()
+      | Error(error) => recordFailure(error)
+      }
 
-  let terminate = () => {
-    stop("SIGTERM")
-    switch forceKill.contents {
-    | None => forceKill := Some(Timer.setTimeout(() => stop("SIGKILL"), 3000))
-    | Some(_) => ()
-    }
+    terminalGroupFile
+    ->Option.flatMap(path =>
+      switch NodeSafe.Fs.readFileSync(path) {
+      | Ok(contents) => contents->String.trim->Int.fromString
+      | Error(_) => None
+      }
+    )
+    ->Option.forEach(pid => {
+      if pid > 1 {
+        stopGroup(pid)
+      }
+    })
+    child->ChildProcess.pid->Option.forEach(stopGroup)
   }
 
+  // On abort, stop the test workload before the workspace can be removed.
   let timeout = Timer.setTimeout(() => {
     recordFailure(#CommandTimedOut(commandText))
-    terminate()
+    stop()
   }, timeoutMs)
 
   let collect = chunk => {
@@ -230,7 +242,7 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
     | Ok() => ()
     | Error(error) =>
       recordFailure(error)
-      terminate()
+      stop()
     }
   }
 
@@ -244,7 +256,7 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
     stdin->ChildProcess.onInputError(error => {
       if error->errorCode !== Some("EPIPE") {
         recordFailure(#InputError(error))
-        terminate()
+        stop()
       }
     })
   )
@@ -255,7 +267,6 @@ let runCommand = async (context, command, cwd, ~expected, ~mode, ~timeoutMs): re
   })
 
   timeout->Timer.clearTimeout
-  forceKill.contents->Option.forEach(Timer.clearTimeout)
   child->ChildProcess.stdin->Nullable.forEach(ChildProcess.destroyInput)
 
   // No early propagation until timers and streams have been cleaned up.

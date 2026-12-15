@@ -165,6 +165,53 @@ Test.describe("E2E command failures", () => {
       ),
   )
 
+  [("piped", P.Piped), ("terminal", P.Terminal([]))]->Array.forEach(((name, mode)) =>
+    Test.testAsyncWithOptions(
+      `stops descendants after a ${name} timeout`,
+      {skip: Process.platform !== "linux"},
+      () =>
+        withContext(
+          async context => {
+            let ready = Path.join2(context.workspace, "descendant-ready")
+            let survived = Path.join2(context.workspace, "descendant-survived")
+            let command = `
+              const { spawn } = require('node:child_process');
+              spawn(process.execPath, ['-e', ${JSON.stringify(
+                String(`
+                const fs = require('node:fs');
+                process.on('SIGTERM', () => {});
+                process.on('SIGHUP', () => {});
+                fs.writeFileSync(process.argv[1], 'ready');
+                setTimeout(() => fs.writeFileSync(process.argv[2], 'survived'), 1400);
+              `),
+              )}, ...process.argv.slice(1)], { stdio: 'ignore' });
+              setInterval(() => {}, 1000);
+            `
+
+            switch await P.runCommand(
+              context,
+              [Process.execPath, "-e", command, ready, survived],
+              context.workspace,
+              ~expected=0,
+              ~mode,
+              ~timeoutMs=1000,
+            ) {
+            | Error(#CommandTimedOut(_)) => ()
+            | _ => Assert.fail("Expected a timeout error")
+            }
+
+            Assert.ok(Fs.existsSync(ready), "The descendant did not start before the timeout")
+            await Promise.make(
+              (resolve, _) => {
+                let _ = Timer.setTimeout(() => resolve(), 1500)
+              },
+            )
+            Assert.ok(!Fs.existsSync(survived), "The descendant outlived the timeout")
+          },
+        ),
+    )
+  )
+
   Test.testAsyncWithOptions(
     "captures callback log failures and stops the child",
     {skip: Process.platform === "win32"},
