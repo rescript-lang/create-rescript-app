@@ -87,11 +87,16 @@ jobs:
 
       - name: Test
         env:
-          CI: 1
+          CI: "true"
         shell: bash
         run: |
           npm i -g ${{ needs.build.outputs.artifact_filename }}
-          npx create-rescript-app
+          mkdir ci-workspace
+          cd ci-workspace
+          npx create-rescript-app ci-smoke --template basic
+          cd ci-smoke
+          npm run res:build
+          test "$(node src/Demo.res.mjs)" = "Hello, world!"
 
   e2e:
     name: E2E (${{ matrix.manager }})

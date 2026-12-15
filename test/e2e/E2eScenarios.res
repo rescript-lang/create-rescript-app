@@ -133,6 +133,45 @@ let newProject = async (context, directory, ~target, ~devcontainer) => {
   await verifyProject(context, project, ".res.mjs")
 }
 
+let newViteProjectInCI = async (context: P.context, directory) => {
+  let context = {...context, env: context.env->Dict.copy}
+  context.env->Dict.set("CI", "true")
+  let project = Path.join2(directory, "ci-vite")
+
+  let? Ok() = await P.cli(
+    context,
+    directory,
+    ~args=["ci-vite", "--template"],
+    ~expected=1,
+    ~prompts=[],
+  )
+  Assert.deepStrictEqual(Fs.readdirSync(directory), [], "Invalid CLI arguments created files")
+
+  let? Ok() = await P.cli(
+    context,
+    directory,
+    ~args=["ci-vite", "--template", "vite"],
+    ~expected=0,
+    ~prompts=[],
+  )
+
+  Assert.strictEqual(
+    P.readJson(Path.join2(project, "package.json"))->stringField("name"),
+    "ci-vite",
+    ~message="CI mode ignored the requested project directory",
+  )
+  Assert.ok(
+    Fs.existsSync(Path.join2(project, "vite.config.js")),
+    "CI mode ignored the requested Vite template",
+  )
+  Assert.ok(
+    !Fs.existsSync(Path.join2(directory, "test")),
+    "CI mode created the legacy test directory",
+  )
+  let? Ok(_) = await P.run(context, [context.info.command, "run", "res:build"], project)
+  Ok()
+}
+
 let existingProject = async (
   context,
   directory,
@@ -390,6 +429,7 @@ let scenarios = (context: P.context) => {
   | Npm =>
     [
       ...common,
+      {name: "new-vite-in-ci", perform: directory => newViteProjectInCI(context, directory)},
       {
         name: "existing-esm",
         perform: directory =>

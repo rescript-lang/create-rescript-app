@@ -218,50 +218,41 @@ let createProject = async (~templateName, ~projectName, ~versions) => {
 let createNewProject = async () => {
   P.note(~title="New Project", ~message=newProjectMessage)
 
-  if CI.isRunningInCI {
-    // type versions = {rescriptVersion: string, rescriptCoreVersion: string}
-    await createProject(
-      ~templateName="rescript-template-basic",
-      ~projectName="test",
-      ~versions={rescriptVersion: "11.1.1", rescriptCoreVersion: Some("1.5.0")},
-    )
-  } else {
-    let commandLineArguments = switch CommandLineArguments.fromProcessArgv(Process.argv) {
-    | Ok(commandLineArguments) => commandLineArguments
-    | Error(message) => JsError.throwWithMessage(message)
-    }
-    let useDefaultVersions = Option.isSome(commandLineArguments.templateName)
-
-    let projectName = switch commandLineArguments.projectName {
-    | Some(projectName) if useDefaultVersions =>
-      // Note this throws in the some case, which is why we cannot use Option.getOrThrow here.
-      switch NewProjectLocation.validateProjectName(projectName) {
-      | Error(message) => JsError.throwWithMessage(message)
-      | Ok() => projectName
-      }
-
-    | initialValue =>
-      await P.text({
-        message: "What is the name of your new ReScript project?",
-        placeholder: "my-rescript-app",
-        ?initialValue,
-        validate: projectName =>
-          switch NewProjectLocation.validateProjectName(projectName) {
-          | Ok() => None
-          | Error(error) => Some(error)
-          },
-      })->P.resultOrRaise
-    }
-
-    let templateName = switch commandLineArguments.templateName {
-    | Some(templateName) => templateName
-    | None => await promptTemplateName()
-    }
-
-    let versions = useDefaultVersions
-      ? await RescriptVersions.getDefaultVersions()
-      : await RescriptVersions.promptVersions()
-
-    await createProject(~templateName, ~projectName, ~versions)
+  let commandLineArguments = switch CommandLineArguments.fromProcessArgv(Process.argv) {
+  | Ok(commandLineArguments) => commandLineArguments
+  | Error(message) => JsError.throwWithMessage(message)
   }
+  let useDefaultVersions = Option.isSome(commandLineArguments.templateName)
+
+  let projectName = switch commandLineArguments.projectName {
+  | Some(projectName) if useDefaultVersions =>
+    // Note this throws in the some case, which is why we cannot use Option.getOrThrow here.
+    switch NewProjectLocation.validateProjectName(projectName) {
+    | Error(message) => JsError.throwWithMessage(message)
+    | Ok() => projectName
+    }
+
+  | initialValue =>
+    await P.text({
+      message: "What is the name of your new ReScript project?",
+      placeholder: "my-rescript-app",
+      ?initialValue,
+      validate: projectName =>
+        switch NewProjectLocation.validateProjectName(projectName) {
+        | Ok() => None
+        | Error(error) => Some(error)
+        },
+    })->P.resultOrRaise
+  }
+
+  let templateName = switch commandLineArguments.templateName {
+  | Some(templateName) => templateName
+  | None => await promptTemplateName()
+  }
+
+  let versions = useDefaultVersions
+    ? await RescriptVersions.getDefaultVersions()
+    : await RescriptVersions.promptVersions()
+
+  await createProject(~templateName, ~projectName, ~versions)
 }
