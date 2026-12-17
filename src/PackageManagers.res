@@ -67,3 +67,77 @@ let getPackageManagerInfo = async () =>
     | None => defaultPackagerInfo
     }
   }
+
+let managerName = (manager: packageManager) =>
+  switch manager {
+  | Npm => "npm"
+  | Yarn1 | YarnBerry => "yarn"
+  | Pnpm => "pnpm"
+  | Bun => "bun"
+  }
+
+let projectMarkers = [
+  ("package-lock.json", "npm"),
+  ("npm-shrinkwrap.json", "npm"),
+  ("pnpm-lock.yaml", "pnpm"),
+  ("pnpm-workspace.yaml", "pnpm"),
+  ("yarn.lock", "yarn"),
+  ("bun.lock", "bun"),
+  ("bun.lockb", "bun"),
+]
+
+let rec projectManager = async (directory, manifest) => {
+  switch manifest->Option.flatMap(json =>
+    json->JsonUtils.getStringValue(~fieldName="packageManager")
+  ) {
+  | Some(declared) =>
+    switch declared->String.split("@")->Array.get(0) {
+    | Some(("npm" | "yarn" | "pnpm" | "bun") as name) => Ok(Some(name))
+    | _ => Error(`Unsupported packageManager in package.json: "${declared}". No changes were made.`)
+    }
+  | None =>
+    let managers =
+      projectMarkers
+      ->Array.filterMap(((file, manager)) =>
+        Fs.existsSync(Path.join2(directory, file)) ? Some(manager) : None
+      )
+      ->Set.fromArray
+      ->Set.toArray
+
+    switch managers {
+    | [manager] => Ok(Some(manager))
+    | [] =>
+      let parent = Path.dirname(directory)
+      if parent === directory || Fs.existsSync(Path.join2(directory, ".git")) {
+        Ok(None)
+      } else {
+        let path = Path.join2(parent, "package.json")
+        let manifest = if Fs.existsSync(path) {
+          Some(await JsonUtils.readJsonFile(path))
+        } else {
+          None
+        }
+        await projectManager(parent, manifest)
+      }
+    | _ =>
+      Error(
+        "Found conflicting package-manager files. Set packageManager in package.json and rerun. No changes were made.",
+      )
+    }
+  }
+}
+
+let checkExistingProject = async (info, manifest) => {
+  let expected = await projectManager(Process.cwd(), Some(manifest))
+
+  switch expected {
+  | Ok(Some(manager)) if manager !== managerName(info.packageManager) =>
+    Error(
+      `This project uses ${manager}, but the CLI was launched with ${managerName(
+          info.packageManager,
+        )}. Rerun with ${manager}. No changes were made.`,
+    )
+  | Ok(_) => Ok()
+  | Error(message) => Error(message)
+  }
+}

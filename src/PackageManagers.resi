@@ -11,3 +11,5 @@ type packageManagerInfo = {
 }
 
 let getPackageManagerInfo: unit => promise<packageManagerInfo>
+
+let checkExistingProject: (packageManagerInfo, JSON.t) => promise<result<unit, string>>

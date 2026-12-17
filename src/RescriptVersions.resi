@@ -6,6 +6,10 @@ let getDefaultVersions: (~filter: array<string> => array<string>=?, unit) => pro
 
 let promptVersions: (~filter: array<string> => array<string>=?, unit) => promise<versions>
 
-let installVersions: versions => promise<unit>
+let installVersions: (
+  versions,
+  ~packageManagerInfo: PackageManagers.packageManagerInfo,
+  ~newProject: bool,
+) => promise<unit>
 
 let usesRewatch: versions => bool

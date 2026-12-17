@@ -188,13 +188,22 @@ let existingProject = async (
   | None => []
   }
 
+  let existingRescriptScripts = switch moduleSystem {
+  | CommonJs => [
+      ("res:build", String("rescript build")),
+      ("res:clean", String("echo custom clean")),
+      ("res:dev", String("echo custom dev")),
+    ]
+  | EsModule => []
+  }
+
   let original = object(
     [
       ("name", String(Path.basename(directory))),
       ("version", String("1.0.0")),
       ("private", Boolean(true)),
       ("type", String(moduleName)),
-      ("scripts", object([("test", String("node src/original.cjs"))])),
+      ("scripts", object([("test", String("node src/original.cjs")), ...existingRescriptScripts])),
       ("dependencies", object([("is-number", String("7.0.0"))])),
       ...devDependencies,
     ],
@@ -244,8 +253,14 @@ let existingProject = async (
     ]
   }
 
+  let existingDemo = switch moduleSystem {
+  | CommonJs => [("src/Demo.res", "// Keep my demo\nConsole.log(\"Hello, world!\")\n")]
+  | EsModule => []
+  }
+
   let preserved = [
     ("README.md", "Existing project README\n"),
+    ...existingDemo,
     (".gitignore", "existing-ignore\n"),
     ("src/original.cjs", "console.log(require(\"is-number\")(42));\n"),
     ...tsPreserved,
@@ -304,6 +319,13 @@ let existingProject = async (
       testScript,
       field(original, "scripts")->field("test"),
       "Overwrote existing script",
+    )
+    existingRescriptScripts->Array.forEach(((name, command)) =>
+      Assert.deepStrictEqual(
+        field(packageJson, "scripts")->field(name),
+        command,
+        `Overwrote existing script ${name}`,
+      )
     )
     Assert.strictEqual(version, "7.0.0", ~message="Changed existing dependency")
   | _ => Assert.fail("Expected existing package script and dependency")
@@ -415,6 +437,18 @@ type scenario = {name: string, perform: string => promise<result<unit, P.error>>
 let scenarios = (context: P.context) => {
   let common = [
     {
+      name: "existing-manager-mismatch",
+      perform: directory => E2ePreservation.mismatch(context, directory),
+    },
+    {
+      name: "existing-workspace-manager-mismatch",
+      perform: directory => E2ePreservation.workspaceMismatch(context, directory),
+    },
+    {
+      name: "existing-conflicting-locks",
+      perform: directory => E2ePreservation.ambiguous(context, directory),
+    },
+    {
       name: "new-basic",
       perform: directory => newProject(context, directory, ~target="my-app", ~devcontainer=false),
     },
@@ -458,6 +492,14 @@ let scenarios = (context: P.context) => {
         perform: directory => newProject(context, directory, ~target="./", ~devcontainer=true),
       },
       {name: "occupied-directory", perform: directory => occupiedDirectory(context, directory)},
+    ]
+  | Pnpm =>
+    [
+      ...common,
+      {
+        name: "existing-pnpm-keeps-foreign-lock",
+        perform: directory => E2ePreservation.keepForeignLock(context, directory),
+      },
     ]
   | _ => common
   }

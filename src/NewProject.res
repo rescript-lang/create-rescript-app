@@ -205,7 +205,8 @@ let createProject = async (~templateName, ~projectName, ~versions) => {
     await synchronizeResxTemplateFiles(~projectName=packageName)
   }
 
-  await RescriptVersions.installVersions(versions)
+  let packageManagerInfo = await PackageManagers.getPackageManagerInfo()
+  await RescriptVersions.installVersions(versions, ~packageManagerInfo, ~newProject=true)
   let _ = await Promisified.ChildProcess.exec("git init")
 
   if !CI.isRunningInCI {
