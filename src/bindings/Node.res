@@ -69,6 +69,8 @@ module Path = {
   @module("node:path")
   external dirname: string => string = "dirname"
 
+  @module("node:path") external relative: (string, string) => string = "relative"
+
   @module("node:path") external resolve: string => string = "resolve"
 
   @module("node:path") @variadic

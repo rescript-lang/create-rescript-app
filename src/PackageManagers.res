@@ -86,7 +86,7 @@ let projectMarkers = [
   ("bun.lockb", "bun"),
 ]
 
-let rec projectManager = async (directory, manifest) => {
+let managerInDirectory = (directory, manifest) => {
   switch manifest->Option.flatMap(json =>
     json->JsonUtils.getStringValue(~fieldName="packageManager")
   ) {
@@ -106,19 +106,7 @@ let rec projectManager = async (directory, manifest) => {
 
     switch managers {
     | [manager] => Ok(Some(manager))
-    | [] =>
-      let parent = Path.dirname(directory)
-      if parent === directory || Fs.existsSync(Path.join2(directory, ".git")) {
-        Ok(None)
-      } else {
-        let path = Path.join2(parent, "package.json")
-        let manifest = if Fs.existsSync(path) {
-          Some(await JsonUtils.readJsonFile(path))
-        } else {
-          None
-        }
-        await projectManager(parent, manifest)
-      }
+    | [] => Ok(None)
     | _ =>
       Error(
         "Found conflicting package-manager files. Set packageManager in package.json and rerun. No changes were made.",
@@ -127,8 +115,35 @@ let rec projectManager = async (directory, manifest) => {
   }
 }
 
+let rec workspaceManager = async (project, directory) => {
+  let parent = Path.dirname(directory)
+  if parent === directory || Fs.existsSync(Path.join2(directory, ".git")) {
+    Ok(None)
+  } else {
+    let path = Path.join2(parent, "package.json")
+    let manifest = if Fs.existsSync(path) {
+      Some(await JsonUtils.readJsonFile(path))
+    } else {
+      None
+    }
+
+    if await WorkspaceMembership.containsProject(~project, ~workspace=parent, ~manifest) {
+      switch managerInDirectory(parent, manifest) {
+      | Ok(None) => await workspaceManager(project, parent)
+      | result => result
+      }
+    } else {
+      await workspaceManager(project, parent)
+    }
+  }
+}
+
 let checkExistingProject = async (info, manifest) => {
-  let expected = await projectManager(Process.cwd(), Some(manifest))
+  let directory = Process.cwd()
+  let expected = switch managerInDirectory(directory, Some(manifest)) {
+  | Ok(None) => await workspaceManager(directory, directory)
+  | result => result
+  }
 
   switch expected {
   | Ok(Some(manager)) if manager !== managerName(info.packageManager) =>

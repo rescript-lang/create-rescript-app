@@ -463,6 +463,10 @@ let scenarios = (context: P.context) => {
   | Npm =>
     [
       ...common,
+      {
+        name: "existing-nested-standalone",
+        perform: directory => E2ePreservation.nestedStandalone(context, directory),
+      },
       {name: "new-vite-in-ci", perform: directory => newViteProjectInCI(context, directory)},
       {
         name: "existing-esm",
