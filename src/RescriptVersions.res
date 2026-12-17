@@ -97,8 +97,11 @@ let removeNpmPackageLock = async () => {
   }
 }
 
-let installVersions = async ({rescriptVersion, rescriptCoreVersion}) => {
-  let packageManagerInfo = await PackageManagers.getPackageManagerInfo()
+let installVersions = async (
+  {rescriptVersion, rescriptCoreVersion},
+  ~packageManagerInfo: PackageManagers.packageManagerInfo,
+  ~newProject,
+) => {
   let {packageManager} = packageManagerInfo
 
   let execCommand = async command => {
@@ -116,7 +119,7 @@ let installVersions = async ({rescriptVersion, rescriptCoreVersion}) => {
 
   switch packageManager {
   | YarnBerry => await ensureYarnNodeModulesLinker()
-  | Pnpm =>
+  | Pnpm if newProject =>
     let hasPackageLock = Path.join2(Process.cwd(), "package-lock.json")->Fs.existsSync
     if hasPackageLock {
       await execCommand("import") // import versions from package-lock.json
@@ -126,7 +129,7 @@ let installVersions = async ({rescriptVersion, rescriptCoreVersion}) => {
 
   await execCommand(`add ${packages->Array.join(" ")}`)
 
-  if packageManager !== Npm {
+  if newProject && packageManager !== Npm {
     await removeNpmPackageLock()
   }
 }

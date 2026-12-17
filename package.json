@@ -45,9 +45,11 @@
     "@vitejs/plugin-react": "^6.0.1",
     "compare-versions": "^6.1.0",
     "jsonc-parser": "^3.3.1",
+    "picomatch": "^4.0.7",
     "rescript": "^12.3.1",
     "rollup": "^4.53.3",
     "typescript": "^5.9.3",
-    "vite": "^8.0.10"
+    "vite": "^8.0.10",
+    "yaml": "^2.9.1"
   }
 }

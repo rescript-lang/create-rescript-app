@@ -19,14 +19,17 @@ let updatePackageJson = async (~versions) =>
         config->Dict.set("scripts", Object(scripts))
         scripts
       }
-      scripts->Dict.set("res:build", String("rescript"))
-      scripts->Dict.set("res:clean", String("rescript clean"))
+      let addScript = (name, command) =>
+        if !(scripts->Dict.has(name)) {
+          scripts->Dict.set(name, String(command))
+        }
 
-      if RescriptVersions.usesRewatch(versions) {
-        scripts->Dict.set("res:dev", String("rescript watch"))
-      } else {
-        scripts->Dict.set("res:dev", String("rescript -w"))
-      }
+      addScript("res:build", "rescript")
+      addScript("res:clean", "rescript clean")
+      addScript(
+        "res:dev",
+        RescriptVersions.usesRewatch(versions) ? "rescript watch" : "rescript -w",
+      )
     | _ => ()
     }
   )
@@ -247,8 +250,14 @@ let promptTsConfigUpdates = async (gentypeConfig: option<TsConfigMapping.inferre
 }
 
 let addToExistingProject = async (~projectName) => {
-  let versions = await RescriptVersions.promptVersions()
   let packageJson = await getPackageJson()
+  let packageManagerInfo = await PackageManagers.getPackageManagerInfo()
+  switch await PackageManagers.checkExistingProject(packageManagerInfo, packageJson) {
+  | Ok() => ()
+  | Error(message) => JsError.throwWithMessage(message)
+  }
+
+  let versions = await RescriptVersions.promptVersions()
 
   let sourceDir = await P.text({
     message: "Where will you put your ReScript source files?",
@@ -303,12 +312,16 @@ let addToExistingProject = async (~projectName) => {
     await Fs.Promises.mkdir(sourceDirPath)
   }
 
-  await Fs.Promises.copyFile(
+  let demoPath = Path.join2(sourceDirPath, "Demo.res")
+  let copiedDemo = await NodeSafe.Fs.Promises.copyFileIfAbsent(
     Path.join([templatePath, "src", "Demo.res"]),
-    Path.join([sourceDirPath, "Demo.res"]),
+    demoPath,
   )
+  if !copiedDemo {
+    P.Log.warn(`Kept existing ${Path.join2(sourceDir, "Demo.res")}.`)
+  }
 
-  await RescriptVersions.installVersions(versions)
+  await RescriptVersions.installVersions(versions, ~packageManagerInfo, ~newProject=false)
 
   s->P.Spinner.stop("Added ReScript to your project.")
 }

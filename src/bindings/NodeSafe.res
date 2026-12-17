@@ -18,6 +18,15 @@ module Fs = {
   let mkdirSync = (path, options) => withPath(path, () => Node.Fs.mkdirSync(path, options))
 
   module Promises = {
+    let copyFileIfAbsent = async (source, destination) => {
+      try {
+        await Node.Fs.Promises.copyFileWithMode(source, destination, Node.Fs.Promises.copyFileExcl)
+        true
+      } catch {
+      | JsExn(cause) if Node.errorCode(cause) === Some("EEXIST") => false
+      }
+    }
+
     let rm = async (path, ~options) =>
       try {
         await Node.Fs.Promises.rm(path, ~options)

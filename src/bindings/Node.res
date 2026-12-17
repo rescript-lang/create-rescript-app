@@ -36,6 +36,11 @@ module Fs = {
     @module("node:fs") @scope("promises")
     external copyFile: (string, string) => promise<unit> = "copyFile"
 
+    @module("node:fs") @scope("constants") external copyFileExcl: int = "COPYFILE_EXCL"
+
+    @module("node:fs") @scope("promises")
+    external copyFileWithMode: (string, string, int) => promise<unit> = "copyFile"
+
     @module("node:fs") @scope("promises")
     external cp: (string, string, ~options: cpOptions=?) => promise<unit> = "cp"
 
@@ -63,6 +68,8 @@ module Path = {
 
   @module("node:path")
   external dirname: string => string = "dirname"
+
+  @module("node:path") external relative: (string, string) => string = "relative"
 
   @module("node:path") external resolve: string => string = "resolve"
 
